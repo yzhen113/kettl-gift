@@ -3,9 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Gokasho Matcha · Kettl</title>
-<link rel="preload" as="image" href="assets/gokasho-front-card.webp">
-<link rel="preload" as="image" href="assets/gokasho-gift-card.webp">
+<title>Matcha · Kettl</title>
+<script>
+// One page, three teas: the file name picks the tea (gokasho.html / seimei.html / soukou.html — identical copies), ?tea= overrides.
+// Each tea: its cards (assets/{id}-front-card.webp, {id}-gift-card.webp, baked by tools/bake_cards.py), the upright card the
+// Save button shares ({id}-front-save.png), the Shopify variant "Add to cart" adds, and colours taken from its card art.
+const TEAS = {
+  gokasho: {name: 'Gokasho Matcha', variant: 48138085007610},   // Gokasho Blended Matcha 20g, $110
+  seimei:  {name: 'Seimei Matcha',  variant: 47768655331578},   // Shuichiro Sakamoto Organic Seimei Matcha 20g, $45
+  soukou:  {name: 'Soukou Matcha',  variant: 21580247203900},   // Soukou Matcha 20g, $26
+};
+const TEA_ID = (() => { const q = new URLSearchParams(location.search).get('tea'); if (TEAS[q]) return q;
+  const f = (location.pathname.match(/([a-z]+)\.html$/) || [])[1]; return TEAS[f] ? f : 'gokasho'; })();
+const TEA = TEAS[TEA_ID];
+document.documentElement.dataset.tea = TEA_ID;
+document.title = TEA.name + ' · Kettl';
+for (const k of ['front-card.webp', 'gift-card.webp']) document.write(`<link rel="preload" as="image" href="assets/${TEA_ID}-${k}">`);
+</script>
 <link rel="preload" as="image" href="assets/washi.png">
 <style>
 /* Gift-envelope opening shown after scanning the card's QR code, then on to the Kettl product page.
@@ -13,7 +27,10 @@
    Motion follows the reference recording: soft rounded envelope, anticipation dip, snappy flap flip
    with overshoot, contents spring up out of the pocket with a turning wobble. */
 @font-face{font-family:"Otto";src:local("ABC Otto Trial"),local("ABCOttoTrial-Regular")}
-:root{--bg:#1f2329;--bg2:#2c323b;--u:0.4px;--es:1.3}   /* --es: envelope scale, must match ES in the script */
+:root{--bg:#1f2329;--bg2:#2c323b;--shade:60,70,90;--flapin:214,218,226;--flapdk:70,80,100;--u:0.4px;--es:1.3}   /* --es: envelope scale, must match ES in the script */
+/* per-tea colour themes, from each card's dot + artwork: Gokasho indigo (default above), Seimei lavender, Soukou green */
+html[data-tea="seimei"]{--bg:#211f2b;--bg2:#312e40;--shade:74,68,104;--flapin:221,218,234;--flapdk:86,80,116}
+html[data-tea="soukou"]{--bg:#1b211b;--bg2:#2a3229;--shade:56,76,56;--flapin:216,225,213;--flapdk:64,86,62}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden;background:var(--bg)}
 body{font-family:"Otto",Georgia,serif;color:#f3f1ec;-webkit-font-smoothing:antialiased;
@@ -35,7 +52,7 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;opacity:.18;mi
 .back{z-index:1}
 .back .in{border-radius:0 0 7% 7%/0 0 10.5% 10.5%;box-shadow:0 calc(34*var(--u)) calc(70*var(--u)) rgba(0,0,0,.38)}
 /* inside of the envelope: a soft shadow band under the top edge */
-.back .in .shade{position:absolute;inset:0;border-radius:inherit;background:linear-gradient(rgba(60,70,90,.28),rgba(60,70,90,0) 45%)}
+.back .in .shade{position:absolute;inset:0;border-radius:inherit;background:linear-gradient(rgba(var(--shade),.28),rgba(var(--shade),0) 45%)}
 
 .pocket{z-index:6}
 /* no backdrop-filter: Safari kept showing a stale blurred snapshot of the cards after they'd left the pocket.
@@ -48,8 +65,8 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;opacity:.18;mi
 .flap .side{position:absolute;inset:0;clip-path:url(#flapClip);-webkit-backface-visibility:hidden;backface-visibility:hidden}
 .flap .outer{background-color:rgba(245,243,238,.6)}
 .flap .outer::after{background-position:calc(310*var(--u)) calc(140*var(--u))}
-.flap .inner{transform:rotateX(180deg);clip-path:url(#flapClipInv);background-color:rgba(214,218,226,.55)}
-.flap .inner::before{opacity:1;background:linear-gradient(rgba(70,80,100,.05) 15%,rgba(70,80,100,.45))}
+.flap .inner{transform:rotateX(180deg);clip-path:url(#flapClipInv);background-color:rgba(var(--flapin),.55)}
+.flap .inner::before{opacity:1;background:linear-gradient(rgba(var(--flapdk),.05) 15%,rgba(var(--flapdk),.45))}
 .folds{z-index:8;pointer-events:none}
 .folds svg{width:100%;height:100%;display:block;overflow:visible}
 
@@ -124,8 +141,8 @@ html.bare body::after,body.bare .cta,body.bare .replay{display:none!important}
 <div class="stage" id="stage">
   <div class="at env back"><div class="in washi"><div class="shade"></div></div></div>
 
-  <div class="at card" id="cFront"><div class="face"><img src="assets/gokasho-front-card.webp" alt="Gokasho Matcha producer card"></div></div>
-  <div class="at card" id="cGift"><div class="face"><img src="assets/gokasho-gift-card.webp" alt="30% off, Pittsburgh Kettl popup exclusive"></div></div>
+  <div class="at card" id="cFront"><div class="face"><img id="imgFront" alt=""></div></div>
+  <div class="at card" id="cGift"><div class="face"><img id="imgGift" alt="30% off, Pittsburgh Kettl popup exclusive"></div></div>
 
   <div class="at env pocket"><div class="in washi"></div></div>
   <div class="at env folds"><div class="in"><svg viewBox="0 0 640 420" preserveAspectRatio="none">
@@ -144,14 +161,18 @@ html.bare body::after,body.bare .cta,body.bare .replay{display:none!important}
     <button id="save" type="button" aria-label="Save or share the tea card">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 9.5H6.8A1.8 1.8 0 0 0 5 11.3v7.4a1.8 1.8 0 0 0 1.8 1.8h10.4a1.8 1.8 0 0 0 1.8-1.8v-7.4a1.8 1.8 0 0 0-1.8-1.8h-1.7"/><path d="M12 3.5v11.2M8.6 11.4 12 14.8l3.4-3.4"/></svg>
     </button>
-    <a id="go" href="https://kettl.co/cart/add?id=48138085007610&amp;quantity=1">Add to cart <span aria-hidden="true">→</span></a>
+    <a id="go" href="https://kettl.co/">Add to cart <span aria-hidden="true">→</span></a>
   </div>
   <small id="note"></small>
 </div>
 <button class="replay" id="replay">Replay</button>
 
 <script>
-// "Add to cart" uses Shopify's cart link: adds one Gokasho Blended Matcha 20g (variant 48138085007610, $110) and opens the cart
+// this tea's cards + "Add to cart" (Shopify's cart link: adds one of the tea's variant and opens the cart)
+document.getElementById('imgFront').src = `assets/${TEA_ID}-front-card.webp`;
+document.getElementById('imgFront').alt = TEA.name + ' producer card';
+document.getElementById('imgGift').src = `assets/${TEA_ID}-gift-card.webp`;
+document.getElementById('go').href = `https://kettl.co/cart/add?id=${TEA.variant}&quantity=1`;
 const Q = new URLSearchParams(location.search);
 const STAY = Q.has('stay') || Q.has('tune');                                       // ?stay → shows a Replay button (previewing / presenting)
 const STILL = Q.has('still');                                     // ?still → final layout only, no UI (used to render the share image)
@@ -195,7 +216,7 @@ const DEFAULTS = {clearX: -270, clearY: -470, clearScale: .66, clearTilt: 3, sli
   // landing swing: a damped pendulum (first swing angle, swings, how fast it dies out, length, pivot, start vs landing)
   wigAmp: 5, wigSwings: 2, wigDecay: 3.5, wigDur: 1600, wigPivot: -12, wigStart: -120};
 const P = {...DEFAULTS};
-if (TUNE) { try { Object.assign(P, JSON.parse(localStorage.getItem('kettl-gokasho-tune') || '{}')); } catch (e) {} }
+if (TUNE) { try { Object.assign(P, JSON.parse(localStorage.getItem('kettl-' + TEA_ID + '-tune') || '{}')); } catch (e) {} }
 let RATE = 1;                                  // playback speed (tune panel)
 const marks = {};                              // key times of the current run (ms), for the scrubber
 const anims = [];
@@ -395,15 +416,15 @@ function placeFinal(){
   front.style.zIndex = 10; gift.style.zIndex = 11;
 }
 
-// ---- save / share: opens the device's own share sheet (Save Image, AirDrop, Messages…) with the upright Gokasho tea card (assets/gokasho-front-save.png, 2000 x 2800) ----
-const SHARE_IMG = 'assets/gokasho-front-save.png', SHARE_NAME = 'kettl-gokasho-matcha-card.png';
+// ---- save / share: opens the device's own share sheet (Save Image, AirDrop, Messages…) with the tea's upright card (assets/{tea}-front-save.png, 2000 x 2800) ----
+const SHARE_IMG = `assets/${TEA_ID}-front-save.png`, SHARE_NAME = `kettl-${TEA_ID}-matcha-card.png`;
 // fetched ahead of time: Safari only opens the share sheet if share() runs straight from the tap
 let shareFile = null;
 fetch(SHARE_IMG).then(r => r.blob()).then(b => { shareFile = new File([b], SHARE_NAME, {type: 'image/png'}); }).catch(() => {});
 document.getElementById('save').addEventListener('click', async () => {
   try {
     if (shareFile && navigator.canShare && navigator.canShare({files: [shareFile]})) {
-      await navigator.share({files: [shareFile], title: 'Gokasho Matcha · Kettl'});
+      await navigator.share({files: [shareFile], title: TEA.name + ' · Kettl'});
       return;
     }
   } catch (e) {
@@ -472,7 +493,7 @@ if (TUNE) (function(){
   let paused = false, dragging = false;
   const setPaused = v => { paused = v; anims.forEach(a => v ? a.pause() : a.play()); $('tPlay').textContent = v ? 'Play' : 'Pause'; };
   const seek = t => { anims.forEach(a => { a.pause(); a.currentTime = t; }); if (!paused) anims.forEach(a => a.play()); };
-  const save = () => { try { localStorage.setItem('kettl-gokasho-tune', JSON.stringify(P)); } catch (e) {} };
+  const save = () => { try { localStorage.setItem('kettl-' + TEA_ID + '-tune', JSON.stringify(P)); } catch (e) {} };
 
   // geometry helpers (Figma units, screen centre = 0,0)
   const corners = (x, y, s, r) => { const a = r * Math.PI / 180, c = Math.cos(a), n = Math.sin(a);
