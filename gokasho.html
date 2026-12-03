@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gokasho Matcha · Kettl</title>
+<link rel="preload" as="image" href="assets/gokasho-front-card.webp">
+<link rel="preload" as="image" href="assets/gokasho-gift-card.webp">
+<link rel="preload" as="image" href="assets/washi.png">
+<style>
+/* Gift-envelope opening shown after scanning the card's QR code, then on to the Kettl product page.
+   Layout units (--u) are Figma units from "card layout" (node 384:54): each card is 500 x 700.
+   Motion follows the reference recording: soft rounded envelope, anticipation dip, snappy flap flip
+   with overshoot, contents spring up out of the pocket with a turning wobble. */
+@font-face{font-family:"Otto";src:local("ABC Otto Trial"),local("ABCOttoTrial-Regular")}
+:root{--bg:#1f2329;--bg2:#2c323b;--u:0.4px;--es:1.3}   /* --es: envelope scale, must match ES in the script */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--bg)}
+body{font-family:"Otto",Georgia,serif;color:#f3f1ec;-webkit-font-smoothing:antialiased;
+  background:radial-gradient(120% 80% at 50% 38%,var(--bg2) 0%,var(--bg) 70%)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;opacity:.18;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+.stage{position:fixed;inset:0;perspective:1600px}
+.at{position:absolute;left:50%;top:50%;will-change:transform}
+
+/* ---------- envelope (each layer stacks separately so cards can sit between them) ---------- */
+.env{width:calc(640*var(--u));height:calc(420*var(--u));margin:calc(-210*var(--u)) 0 0 calc(-320*var(--u));transform:translate(0,calc(40*var(--u))) scale(var(--es))}
+.env .in{position:absolute;inset:0}
+.washi{background-color:rgba(238,236,230,.36)}
+.washi::before,.washi::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit}
+.washi::before{opacity:.38;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 -.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");background-size:calc(300*var(--u))}
+.washi::after{opacity:.7;background-image:url("assets/washi.png");background-size:calc(900*var(--u))}
+
+.back{z-index:1}
+.back .in{border-radius:0 0 7% 7%/0 0 10.5% 10.5%;box-shadow:0 calc(34*var(--u)) calc(70*var(--u)) rgba(0,0,0,.38)}
+/* inside of the envelope: a soft shadow band under the top edge */
+.back .in .shade{position:absolute;inset:0;border-radius:inherit;background:linear-gradient(rgba(60,70,90,.28),rgba(60,70,90,0) 45%)}
+
+.pocket{z-index:6}
+/* no backdrop-filter: Safari kept showing a stale blurred snapshot of the cards after they'd left the pocket.
+   A denser vellum fill gives the frosted look without a live blur. */
+.pocket .in{clip-path:url(#pocketClip);background-color:rgba(236,234,229,.74)}
+.pocket .in::after{background-position:calc(-220*var(--u)) calc(90*var(--u))}
+
+.flap{z-index:7;perspective:calc(1400*var(--u))}
+.flap .hinge{position:absolute;left:0;right:0;top:0;height:64%;transform-origin:50% 0;transform-style:preserve-3d}
+.flap .side{position:absolute;inset:0;clip-path:url(#flapClip);-webkit-backface-visibility:hidden;backface-visibility:hidden}
+.flap .outer{background-color:rgba(245,243,238,.6)}
+.flap .outer::after{background-position:calc(310*var(--u)) calc(140*var(--u))}
+.flap .inner{transform:rotateX(180deg);clip-path:url(#flapClipInv);background-color:rgba(214,218,226,.55)}
+.flap .inner::before{opacity:1;background:linear-gradient(rgba(70,80,100,.05) 15%,rgba(70,80,100,.45))}
+.folds{z-index:8;pointer-events:none}
+.folds svg{width:100%;height:100%;display:block;overflow:visible}
+
+/* ---------- cards: stamp-perforated edge (mask built in JS) ---------- */
+.card{width:calc(500*var(--u));height:calc(700*var(--u));margin:calc(-350*var(--u)) 0 0 calc(-250*var(--u));}
+#cFront{z-index:4;transform:translate(calc(100*var(--es)*var(--u)),calc((40 - 12*var(--es))*var(--u))) scale(calc(.46*var(--es)))}
+#cGift{z-index:3;transform:translate(calc(-62*var(--es)*var(--u)),calc((40 + 20*var(--es))*var(--u))) scale(calc(.46*var(--es))) rotate(-15deg)}
+.card .face{position:relative;width:100%;height:100%;transform-origin:50% 4.3%}
+/* baked image = card + 50-unit margin for the shadow on every side (600 x 800 units) */
+.card .face img{position:absolute;left:-10%;top:-7.142857%;width:120%;height:114.285714%;display:block;max-width:none}
+.card img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
+
+/* ---------- after the reveal ---------- */
+.cta{position:fixed;left:0;right:0;bottom:max(7vh,calc(env(safe-area-inset-bottom) + 28px));text-align:center;opacity:0;transform:translateY(10px);transition:opacity .6s,transform .6s}
+.cta.on{opacity:1;transform:none}
+.cta a{display:inline-flex;align-items:center;gap:10px;color:#f3f1ec;text-decoration:none;font-size:18px;letter-spacing:.01em;
+  padding:12px 22px;border:1px solid rgba(243,241,236,.45);border-radius:999px}
+.cta .row{display:flex;justify-content:center;align-items:center;gap:10px}
+.cta button{width:48px;height:48px;flex:none;display:grid;place-items:center;background:none;color:#f3f1ec;cursor:pointer;
+  border:1px solid rgba(243,241,236,.45);border-radius:50%;-webkit-tap-highlight-color:transparent}
+.cta button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.cta button:active,.cta a:active{background:rgba(243,241,236,.1)}
+.cta small{display:block;margin-top:12px;font-size:12px;color:rgba(243,241,236,.55);letter-spacing:.04em}
+body.still .cta,body.still .replay{display:none!important}
+/* ?rec: the recorder drives everything frame by frame */
+body.rec .cta{transition:none}
+html.bare,html.bare body{background:transparent!important}
+html.bare body::after,body.bare .cta,body.bare .replay{display:none!important}
+.tap{position:fixed;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(243,241,236,.38);
+  box-shadow:0 0 0 1px rgba(243,241,236,.25);pointer-events:none;opacity:0;z-index:50}
+.replay{position:fixed;top:16px;right:16px;font:12px/1 system-ui,sans-serif;color:rgba(243,241,236,.6);background:none;border:1px solid rgba(243,241,236,.3);border-radius:999px;padding:7px 12px;cursor:pointer;display:none}
+
+/* ---------- ?tune panel ---------- */
+.tune{position:fixed;top:12px;right:12px;width:280px;max-height:calc(100vh - 24px);overflow:auto;z-index:100;
+  background:rgba(18,20,24,.92);color:#e9e7e2;border:1px solid rgba(255,255,255,.14);border-radius:12px;
+  font:12px/1.35 system-ui,-apple-system,sans-serif;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.tune header{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;cursor:pointer;font-weight:600}
+.tune.min .body{display:none}
+.tune .body{padding:0 12px 12px}
+.tune h4{margin:12px 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#9a988f;font-weight:600}
+.tune label{display:grid;grid-template-columns:96px 1fr 44px;align-items:center;gap:8px;margin:5px 0}
+.tune input[type=range]{width:100%;accent-color:#d9553a}
+.tune output{text-align:right;font-variant-numeric:tabular-nums;color:#c9c7c0}
+.tune .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tune button{font:inherit;color:#e9e7e2;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:7px;padding:5px 9px;cursor:pointer}
+.tune button:hover{background:rgba(255,255,255,.14)}
+.tune .status{margin-top:8px;padding:7px 9px;border-radius:7px;background:rgba(80,170,110,.18);color:#bfe6c9}
+.tune .status.bad{background:rgba(217,85,58,.22);color:#f3c3b6}
+.tune .time{display:flex;justify-content:space-between;color:#9a988f;font-variant-numeric:tabular-nums;margin-top:2px}
+.tune .check{grid-template-columns:auto 1fr}
+.guide{position:fixed;inset:0;z-index:60;pointer-events:none;width:100%;height:100%}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- front pocket: rises from the sides to a soft rounded peak, rounded bottom corners -->
+    <clipPath id="pocketClip" clipPathUnits="objectBoundingBox">
+      <path d="M0 0 L.405 .372 Q.5 .318 .595 .372 L1 0 L1 .895 Q1 1 .93 1 L.07 1 Q0 1 0 .895 Z"/>
+    </clipPath>
+    <!-- flap: shares the top edge, rounded tip -->
+    <clipPath id="flapClip" clipPathUnits="objectBoundingBox">
+      <path d="M0 0 L1 0 L.575 .88 Q.5 1 .425 .88 Z"/>
+    </clipPath>
+    <!-- inside face of the flap: drawn tip-up so it reads correctly once the flap has flipped open -->
+    <clipPath id="flapClipInv" clipPathUnits="objectBoundingBox">
+      <path d="M0 1 L1 1 L.575 .12 Q.5 0 .425 .12 Z"/>
+    </clipPath>
+  </defs>
+</svg>
+
+<div class="stage" id="stage">
+  <div class="at env back"><div class="in washi"><div class="shade"></div></div></div>
+
+  <div class="at card" id="cFront"><div class="face"><img src="assets/gokasho-front-card.webp" alt="Gokasho Matcha producer card"></div></div>
+  <div class="at card" id="cGift"><div class="face"><img src="assets/gokasho-gift-card.webp" alt="30% off, Pittsburgh Kettl popup exclusive"></div></div>
+
+  <div class="at env pocket"><div class="in washi"></div></div>
+  <div class="at env folds"><div class="in"><svg viewBox="0 0 640 420" preserveAspectRatio="none">
+    <g fill="none" stroke-linecap="round">
+      <path d="M0 0 L259 156 Q320 134 381 156 L640 0" stroke="rgba(255,255,255,.6)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+      <path d="M14 410 L250 196 M626 410 L390 196" stroke="rgba(255,255,255,.2)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+    </g></svg></div></div>
+  <div class="at env flap" id="flapWrap"><div class="in"><div class="hinge" id="flap">
+    <div class="side washi outer"></div>
+    <div class="side washi inner"></div>
+  </div></div></div>
+</div>
+
+<div class="cta" id="cta">
+  <div class="row">
+    <button id="save" type="button" aria-label="Save or share the cards">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 9.5H6.8A1.8 1.8 0 0 0 5 11.3v7.4a1.8 1.8 0 0 0 1.8 1.8h10.4a1.8 1.8 0 0 0 1.8-1.8v-7.4a1.8 1.8 0 0 0-1.8-1.8h-1.7"/><path d="M12 3.5v11.2M8.6 11.4 12 14.8l3.4-3.4"/></svg>
+    </button>
+    <a id="go" href="https://kettl.co/cart/add?id=48138085007610&amp;quantity=1">Add to cart <span aria-hidden="true">→</span></a>
+  </div>
+  <small id="note">Taking you to Kettl…</small>
+</div>
+<button class="replay" id="replay">Replay</button>
+
+<script>
+const PRODUCT = 'https://kettl.co/products/gokasho-blended-matcha';            // auto-redirect target
+// "Add to cart" uses Shopify's cart link: adds one Gokasho Blended Matcha 20g (variant 48138085007610, $110) and opens the cart
+const Q = new URLSearchParams(location.search);
+const STAY = Q.has('stay') || Q.has('tune');                                       // ?stay → no redirect (previewing / presenting)
+const STILL = Q.has('still');                                     // ?still → final layout only, no UI (used to render the share image)
+const REC = Q.has('rec'), BARE = Q.has('bare');                 // ?rec → frame-by-frame recording via window.__seek(t); ?rec&bare → cards + envelope only, transparent
+const TUNE = Q.has('tune');                                       // ?tune → control panel: speed, scrubber, pull-out settings (no redirect)
+const HOLD = 4000;                                                // ms the finished layout shows before redirect (time to tap Add to cart)
+
+// Card faces are pre-baked images (stamp edge + shadow): see tools/bake_cards.py. Masks/filters on moving
+// elements made Safari repaint every frame.
+
+// ---- scale: final layout (932 x 906 Figma units) fits the screen ----
+function fit(){
+  const u = STILL ? Math.min(innerWidth * .9 / 932, innerHeight * .78 / 906) : Math.min(innerWidth * .84 / 932, innerHeight * .6 / 906);
+  document.documentElement.style.setProperty('--u', u + 'px');
+  return u;
+}
+let U = fit();
+let state = 'idle';                            // idle → playing → done
+let rz;
+addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { U = fit(); if (state === 'done') placeFinal(); else if (state === 'playing') play(); }, 150); });
+
+const envs = [...document.querySelectorAll('.env')];
+const flap = document.getElementById('flap'), flapWrap = document.getElementById('flapWrap');
+const front = document.getElementById('cFront'), gift = document.getElementById('cGift');
+const T = (x, y, s = 1, r = 0, ry = 0) => `translate(${x * U}px, ${y * U}px) scale(${s}) rotate(${r}deg) rotateY(${ry}deg)`;
+
+// Positions in Figma units, relative to the screen centre (layout lifted to leave room for the button)
+const LIFT = STILL ? 0 : 20;                   // still image is centred; live page leaves room for the buttons
+const FINAL = {
+  front: {x: 216, y: -103 + LIFT, r: 0},       // gokasho_front at (432,0)
+  gift:  {x: -134, y: 50 + LIFT, r: -15},     // gift card: 500 x 700 rotated -15°, centre (332,503)
+};
+const ES = 1.3;                                // envelope scale (must match --es in the CSS)
+const K = .46 * ES;                            // card scale while tucked in the envelope
+const ENV_Y = 40;                              // envelope centre
+// tucked in the envelope, staggered like the final layout (must match #cFront / #cGift in the CSS)
+const IN = {front: {x: 100 * ES, y: ENV_Y - 12 * ES, r: 0}, gift: {x: -62 * ES, y: ENV_Y + 20 * ES, r: -15}};
+const OUT_Y = ENV_Y - (210 - 40) * ES - 350 * K;     // card mostly clear of the envelope, bottom still in the pocket
+
+// 30% off card pull-out. Defaults are what ships; with ?tune the panel edits these (saved in this browser only).
+const DEFAULTS = {clearX: -270, clearY: -470, clearScale: .66, clearTilt: 3, slide: 1200, giftDelay: 480,
+  // landing swing: a damped pendulum (first swing angle, swings, how fast it dies out, length, pivot, start vs landing)
+  wigAmp: 5, wigSwings: 2, wigDecay: 3.5, wigDur: 1600, wigPivot: -12, wigStart: -120};
+const P = {...DEFAULTS};
+if (TUNE) { try { Object.assign(P, JSON.parse(localStorage.getItem('kettl-gokasho-tune') || '{}')); } catch (e) {} }
+let RATE = 1;                                  // playback speed (tune panel)
+const marks = {};                              // key times of the current run (ms), for the scrubber
+const anims = [];
+const run = (el, frames, opts) => { const a = el.animate(frames, {fill: 'forwards', ...opts}); a.persist?.(); a.playbackRate = RATE; anims.push(a); return a; };   // persist: the browser must not auto-drop finished steps
+// Timed events follow an invisible "clock" animation instead of setTimeout, so they stay in step when the
+// animation is slowed down, paused or scrubbed (and aren't delayed by background-tab timer throttling).
+const clockEl = document.createElement('i'); clockEl.hidden = true; document.body.appendChild(clockEl);
+let clock = null, events = [];
+const at = (ms, fn, undo) => events.push({t: ms, fn, undo, done: false});
+function runEvents(ct){
+  for (const e of events) {
+    if (!e.done && ct >= e.t) { e.done = true; e.fn(); }
+    else if (e.done && ct < e.t) { e.done = false; e.undo?.(); }   // scrubbed back past it
+  }
+}
+(function tick(){
+  if (clock) {
+    const ct = clock.currentTime ?? 0;
+    runEvents(ct);
+    if (TUNE) tuneTick(ct);
+  }
+  requestAnimationFrame(tick);
+})();
+// ---- one move track per element ----
+// Safari mishandles several overlapping transform animations on one element (it skipped the rise out of the
+// envelope entirely). So every move is queued here as a segment, and flush() joins each element's segments
+// into ONE continuous animation. A segment that starts while an earlier one is still running takes over.
+const tracks = new Map();
+function seg(el, frames, {duration, delay = 0, easing = 'linear'}){
+  const n = frames.length;
+  const fr = frames.map((f, i) => ({...f, offset: f.offset ?? (n === 1 ? 0 : i / (n - 1))}));
+  if (!tracks.has(el)) tracks.set(el, []);
+  tracks.get(el).push({start: delay, end: delay + duration, dur: duration, frames: fr, easing});
+}
+function flush(){
+  for (const [el, segs] of tracks) {
+    segs.sort((a, b) => a.start - b.start);
+    const total = Math.max(...segs.map(g => g.end));
+    const pts = [];
+    segs.forEach((g, i) => {
+      const cut = i < segs.length - 1 ? Math.min(g.end, segs[i + 1].start) : g.end;
+      for (const f of g.frames) {
+        const t = g.start + f.offset * g.dur;
+        if (t > cut + .01) break;
+        const {offset, ...props} = f;
+        pts.push({...props, t, easing: g.easing});
+      }
+    });
+    if (pts[0].t > 0) pts.unshift({...pts[0], t: 0, easing: 'linear'});
+    const kfs = pts.map((p, i) => {
+      const {t, easing, ...props} = p;
+      const next = pts[i + 1];
+      // within a segment use its easing; across a gap between segments hold/blend linearly
+      const sameSeg = next && next.easing === easing && easing !== 'linear';
+      return {...props, offset: Math.min(1, t / total), easing: sameSeg ? easing : 'linear'};
+    });
+    run(el, kfs, {duration: total, easing: 'linear'});
+  }
+  tracks.clear();
+}
+// cubic-bezier easing as a function (for moves that are pre-sampled)
+function bez(x1, y1, x2, y2){
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const X = t => ((ax * t + bx) * t + cx) * t, Y = t => ((ay * t + by) * t + cy) * t, dX = t => (3 * ax * t + 2 * bx) * t + cx;
+  return x => { let t = x; for (let i = 0; i < 8; i++) { const d = dX(t); if (Math.abs(d) < 1e-6) break; t -= (X(t) - x) / d; } return Y(Math.min(1, Math.max(0, t))); };
+}
+// sample param keyframes [{o, v:[...]}] with one easing over the whole move -> keyframes via build(v)
+function sampled(keys, ease, N, build){
+  const out = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, e = ease(u);
+    let k = 0; while (k < keys.length - 2 && e > keys[k + 1].o) k++;
+    const a = keys[k], b = keys[k + 1], w = (e - a.o) / (b.o - a.o);
+    out.push({...build(a.v.map((x, j) => x + (b.v[j] - x) * w)), offset: u});
+  }
+  return out;
+}
+const envAll = (frames, opts) => envs.forEach(e => seg(e, frames, opts));
+// envelope pulse that carries the tucked cards with it: steps are [dy, scale, offset?]
+function pulse(steps, opts){
+  const kf = f => steps.map(([dy, sc, off]) => ({transform: f(dy, sc), ...(off != null ? {offset: off} : {})}));
+  envAll(kf((dy, sc) => T(0, ENV_Y + dy, sc * ES)), opts);
+  for (const [card, p] of [[front, IN.front], [gift, IN.gift]])
+    seg(card, kf((dy, sc) => T(p.x * sc, ENV_Y + (p.y - ENV_Y) * sc + dy, K * sc, p.r)), opts);
+}
+
+function play(){
+  anims.forEach(a => a.cancel()); anims.length = 0; events = []; tracks.clear();
+  clock = run(clockEl, [{opacity: 1}, {opacity: 1}], {duration: 60000});
+  document.getElementById('cta').classList.remove('on');
+  flapWrap.style.zIndex = 7; front.style.zIndex = 4; gift.style.zIndex = 3;   // in the envelope: tea card on top
+  envs.forEach(e => { e.style.opacity = ''; e.style.transform = ''; });
+  for (const c of [front, gift]) c.style.transform = '';
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish(0);
+  state = 'playing';
+
+  // 1. the closed envelope is already on screen: hold it with a gentle bob (as in the reference)
+  pulse([[0, 1], [-6, 1.01, .4], [2, .998, .75], [0, 1]], {duration: 950, delay: 100, easing: 'ease-in-out'});
+
+  // 2. anticipation dip, then a snappy flap flip with overshoot while the envelope lifts
+  const OPEN = 1250;
+  pulse([[0, 1], [10, .975, .35], [-8, 1.025, .7], [0, 1]], {duration: 560, delay: OPEN - 160, easing: 'ease-in-out'});
+  run(flap, [
+    {transform: 'rotateX(0deg)'},
+    {transform: 'rotateX(192deg)', offset: .72},
+    {transform: 'rotateX(180deg)'}
+  ], {duration: 340, delay: OPEN, easing: 'cubic-bezier(.4,0,.2,1)'});
+  run(flapWrap, [{zIndex: 7}, {zIndex: 7, offset: .35}, {zIndex: 2, offset: .36}, {zIndex: 2}], {duration: 340, delay: OPEN});   // drops behind the cards mid-flip
+
+  // 3. cards spring up out of the pocket with a turning wobble, then settle into the layout
+  // both cards slide up out of the pocket together...
+  const RISE_AT = OPEN + 220;
+  rise(front, IN.front, RISE_AT);
+  rise(gift, IN.gift, RISE_AT);
+  // ...then come to the front one at a time
+  const FRONT_AT = RISE_AT + RISE + 40, GIFT_AT = FRONT_AT + P.giftDelay;   // overlapping steps keep it flowing
+  land(front, IN.front, FINAL.front, FRONT_AT, -1);
+  const landed = landUnder(gift, IN.gift, FINAL.gift, GIFT_AT);
+  wiggle(landed + P.wigStart);                 // tag swing as the 30% off card settles
+
+  // 4. envelope shrinks away once both cards are out
+  const GONE = GIFT_AT + 420;
+  envAll(sampled([{o: 0, v: [ENV_Y, ES, 1]}, {o: .25, v: [ENV_Y - 8, 1.03 * ES, 1]}, {o: 1, v: [ENV_Y + 260, .7 * ES, 0]}],
+    bez(.5, 0, .75, 0), 24, ([y, sc, op]) => ({opacity: op, transform: T(0, y, sc)})), {duration: 560, delay: GONE});
+  flush();                                     // join every element's moves into one animation each
+
+  Object.assign(marks, {OPEN, RISE_AT, FRONT_AT, GIFT_AT, TEA_LANDED: FRONT_AT + LAND, SWAP: GIFT_AT + P.slide / 2, LANDED: landed, END: Math.max(GONE + 900, landed + P.wigStart + P.wigDur + 300)});
+  finish(GONE + 900);
+}
+
+const RISE = 780, LAND = 880;                  // ms: gentle rise out of the pocket, then glide into the layout
+const upOf = from => OUT_Y + (from.y - ENV_Y);  // risen position, keeping the stagger
+function rise(card, from, start){
+  // plain slide straight up out of the pocket: no wobble, turn, overshoot or size change
+  seg(card, [
+    {transform: T(from.x, from.y, K, from.r, 0)},
+    {transform: T(from.x, upOf(from), K, from.r, 0)}
+  ], {duration: RISE, delay: start, easing: 'cubic-bezier(.4,0,.2,1)'});
+}
+function land(card, from, to, start, dir){
+  // tea card (on top in the envelope): lift clear of the envelope and glide into the layout
+  const up = upOf(from);
+  seg(card, sampled([
+    {o: 0, v: [from.x, up, K, from.r, 0]},
+    {o: .45, v: [(from.x + to.x) / 2, Math.min(up, to.y) - 60, .8, (from.r + to.r) / 2, dir * 6]},
+    {o: 1, v: [to.x, to.y, 1, to.r, 0]}
+  ], bez(.4, 0, .2, 1), 40, v => ({transform: T(...v)})), {duration: LAND, delay: start});
+  run(card, [{zIndex: 10}, {zIndex: 10}], {duration: LAND, delay: start});
+  return start + LAND;                          // when it has landed
+}
+
+// quadratic that passes through the "clear" point at t = .5 (position, size and tilt)
+function pullCurve(from, to){
+  const clear = {x: P.clearX, y: P.clearY, s: P.clearScale, r: to.r + P.clearTilt};
+  const p0 = {x: from.x, y: upOf(from), s: K, r: from.r}, p2 = {x: to.x, y: to.y, s: 1, r: to.r};
+  const ctrl = k => 2 * clear[k] - (p0[k] + p2[k]) / 2;
+  return (k, t) => (1 - t) * (1 - t) * p0[k] + 2 * (1 - t) * t * ctrl(k) + t * t * p2[k];
+}
+function landUnder(card, from, to, start){
+  // 30% off card (behind the tea card): pull it up out of the top while still underneath, so it never
+  // passes through the tea card; once clear, lift slightly and lay it down on top.
+  // One smooth curve (no stop at the turn): starts at its risen spot, passes through a point just clear of the
+  // tea card at the halfway mark, and ends in the layout. Position, size and tilt all follow the same curve;
+  // a symmetric ease puts the halfway point of the curve at the halfway point in time, where the layer swaps.
+  const q = pullCurve(from, to);
+  const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;   // cubic in-out (ease(.5) = .5)
+  const N = 24, frames = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, t = ease(u);
+    frames.push({transform: T(q('x', t), q('y', t), q('s', t), q('r', t), 0), offset: u});
+  }
+  seg(card, frames, {duration: P.slide, delay: start, easing: 'linear'});
+  // layer: above the envelope but under the tea card until clear of it, then on top (kept in the timeline, not a timer)
+  run(card, [{zIndex: 9}, {zIndex: 9, offset: .5}, {zIndex: 11, offset: .502}, {zIndex: 11}], {duration: P.slide, delay: start});
+  return start + P.slide;
+}
+
+// 30% off card swings like a hung tag: a damped pendulum sampled into keyframes.
+// angle(t) = amp * e^(-decay * t) * sin(swings * 2π * t), t = 0..1 over the duration; it starts from rest
+// with the push of the landing, so it eases out of the motion instead of snapping between fixed angles.
+const giftFace = gift.querySelector('.face');
+function wiggle(delay){
+  giftFace.style.transformOrigin = `50% ${P.wigPivot}%`;     // negative = pivot above the card, like a hook
+  const N = 60, frames = [];
+  const norm = Math.max(...Array.from({length: 200}, (_, i) => { const t = i / 200; return Math.exp(-P.wigDecay * t) * Math.sin(P.wigSwings * 2 * Math.PI * t); }));
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, a = i === N ? 0 : P.wigAmp / norm * Math.exp(-P.wigDecay * t) * Math.sin(P.wigSwings * 2 * Math.PI * t);
+    frames.push({transform: `rotate(${a.toFixed(3)}deg)`, offset: t});
+  }
+  run(giftFace, frames, {duration: P.wigDur, delay: Math.max(0, delay), easing: 'linear', fill: 'none'});
+}
+
+function placeFinal(){
+  anims.forEach(a => a.cancel()); anims.length = 0;
+  envs.forEach(e => e.style.opacity = 0);
+  front.style.transform = T(FINAL.front.x, FINAL.front.y, 1, 0); gift.style.transform = T(FINAL.gift.x, FINAL.gift.y, 1, FINAL.gift.r);
+  front.style.zIndex = 10; gift.style.zIndex = 11;
+}
+
+// ---- save / share: opens the device's own share sheet (Save Image, AirDrop, Messages…) with the card image ----
+let redirect = null;
+const SHARE_IMG = 'assets/gokasho-share.jpg';
+const stopRedirect = () => { clearTimeout(redirect); redirect = null; document.getElementById('note').textContent = ''; };
+// fetched ahead of time: Safari only opens the share sheet if share() runs straight from the tap
+let shareFile = null;
+fetch(SHARE_IMG).then(r => r.blob()).then(b => { shareFile = new File([b], 'kettl-gokasho-matcha.jpg', {type: 'image/jpeg'}); }).catch(() => {});
+document.getElementById('save').addEventListener('click', async () => {
+  stopRedirect();                              // don't leave the page while the sheet is open
+  try {
+    if (shareFile && navigator.canShare && navigator.canShare({files: [shareFile]})) {
+      await navigator.share({files: [shareFile], title: 'Gokasho Matcha · Kettl'});
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;  // sheet dismissed
+  }
+  const a = document.createElement('a');       // no share sheet (most desktops): plain download
+  a.href = SHARE_IMG; a.download = 'kettl-gokasho-matcha.jpg';
+  document.body.appendChild(a); a.click(); a.remove();
+});
+
+function finish(ms){
+  marks.FINISH = ms;
+  at(ms, () => {
+    state = 'done';
+    if (ms === 0) placeFinal();                // reduced motion: show the layout straight away
+    document.getElementById('cta').classList.add('on');
+    if (REC) return;                           // recording: production look, but never leave the page
+    if (STAY) { document.getElementById('note').textContent = 'Preview: redirect off'; if (!TUNE) document.getElementById('replay').style.display = 'block'; return; }
+    redirect = setTimeout(() => { location.href = PRODUCT; }, HOLD);
+  }, () => { state = 'playing'; document.getElementById('cta').classList.remove('on'); });
+}
+
+
+const ready = Promise.all([...document.images].map(i => i.decode().catch(() => {})));
+
+// ---- ?tune: speed, scrubber and pull-out controls ----
+let tuneTick = () => {};
+if (TUNE) (function(){
+  const box = document.createElement('div'); box.className = 'tune';
+  const sliders = [
+    ['clearX',     'Pull-out left/right', -520, 0, 5,    v => v],
+    ['clearY',     'Pull-out height',     -800, -200, 5, v => -v],
+    ['clearScale', 'Size when out',       .4, 1, .01,    v => Math.round(v * 100) + '%'],
+    ['clearTilt',  'Extra tilt',          -20, 20, 1,    v => v + '°'],
+    ['slide',      'Pull-out duration',   500, 2500, 50, v => (v / 1000).toFixed(2) + 's'],
+    ['giftDelay',  'Starts after tea',    0, 1500, 20,   v => (v / 1000).toFixed(2) + 's'],
+  ];
+  const wigSliders = [
+    ['wigAmp',    'First swing',          0, 15, .5,     v => v + '°'],
+    ['wigSwings', 'Swings',               .5, 5, .25,    v => v],
+    ['wigDecay',  'Settles (slow → fast)', 0, 10, .25,   v => v],
+    ['wigDur',    'Length',               400, 3500, 50, v => (v / 1000).toFixed(2) + 's'],
+    ['wigPivot',  'Pivot (above ↔ top)',  -80, 40, 1,    v => v < 0 ? `${-v}% above` : v === 0 ? 'top edge' : `${v}% down`],
+    ['wigStart',  'Starts vs landing',    -600, 600, 20, v => (v > 0 ? '+' : '') + (v / 1000).toFixed(2) + 's'],
+  ];
+  const allSliders = [...sliders, ...wigSliders];
+  const row = ([k, l, mn, mx, st]) => `<label>${l}<input data-k="${k}" type="range" min="${mn}" max="${mx}" step="${st}"><output data-o="${k}"></output></label>`;
+  box.innerHTML = `<header><span>Animation controls</span><span id="tMin">–</span></header><div class="body">
+    <h4>Playback</h4>
+    <label>Speed <input id="tRate" type="range" min=".1" max="1" step=".05" value="1"><output id="oRate">100%</output></label>
+    <input id="tScrub" type="range" min="0" max="1000" step="1" value="0" style="width:100%;accent-color:#d9553a">
+    <div class="time"><span id="tNow">0.00s</span><span id="tEnd"></span></div>
+    <div class="btns"><button id="tPlay">Pause</button><button id="tReplay">Replay</button><button id="tJump">Watch pull-out</button></div>
+    <h4>30% off card pull-out</h4>
+    ${sliders.map(row).join('')}
+    <label class="check"><input id="tGuide" type="checkbox" checked> Show path guide</label>
+    <div class="status" id="tStatus"></div>
+    <h4>Landing swing</h4>
+    ${wigSliders.map(row).join('')}
+    <div class="btns"><button id="tWig">Watch swing</button></div>
+    <div class="btns"><button id="tCopy">Copy settings</button><button id="tReset">Reset</button></div>
+  </div>`;
+  document.body.appendChild(box);
+  const $ = id => box.querySelector('#' + id);
+  const guide = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); guide.classList.add('guide'); document.body.appendChild(guide);
+
+  let paused = false, dragging = false;
+  const setPaused = v => { paused = v; anims.forEach(a => v ? a.pause() : a.play()); $('tPlay').textContent = v ? 'Play' : 'Pause'; };
+  const seek = t => { anims.forEach(a => { a.pause(); a.currentTime = t; }); if (!paused) anims.forEach(a => a.play()); };
+  const save = () => { try { localStorage.setItem('kettl-gokasho-tune', JSON.stringify(P)); } catch (e) {} };
+
+  // geometry helpers (Figma units, screen centre = 0,0)
+  const corners = (x, y, s, r) => { const a = r * Math.PI / 180, c = Math.cos(a), n = Math.sin(a);
+    return [[-250, -350], [250, -350], [250, 350], [-250, 350]].map(([px, py]) => [x + s * (px * c - py * n), y + s * (px * n + py * c)]); };
+  const scr = ([x, y]) => [innerWidth / 2 + x * U, innerHeight / 2 + y * U];
+  function check(){
+    const to = FINAL.gift, a = (to.r + P.clearTilt) * Math.PI / 180, c = Math.abs(Math.cos(a)), n = Math.abs(Math.sin(a));
+    const hw = P.clearScale * (250 * c + 350 * n), hh = P.clearScale * (250 * n + 350 * c);
+    const gapX = (FINAL.front.x - 250) - (P.clearX + hw), gapY = (FINAL.front.y - 350) - (P.clearY + hh);
+    const clearBy = Math.max(gapX, gapY), offTop = (P.clearY - hh) < -innerHeight / 2 / U, offLeft = (P.clearX - hw) < -innerWidth / 2 / U;
+    const teaMoving = marks.SWAP < marks.TEA_LANDED;
+    const msgs = [];
+    msgs.push(clearBy >= 0 ? `✓ Clear of the tea card by ${Math.round(clearBy * U)}px when it moves on top` : `⚠ Overlaps the tea card by ${Math.round(-clearBy * U)}px when it moves on top: it will look like it cuts through. Move it further left or higher, or make it smaller.`);
+    if (teaMoving) msgs.push('⚠ The tea card is still moving when the 30% card swaps on top. Increase "Starts after tea" or the duration.');
+    if (offTop || offLeft) msgs.push('Note: part of the card leaves the screen at its furthest point.');
+    $('tStatus').innerHTML = msgs.join('<br>'); $('tStatus').classList.toggle('bad', clearBy < 0 || teaMoving);
+  }
+  function drawGuide(){
+    if (!$('tGuide').checked) { guide.innerHTML = ''; return; }
+    const q = pullCurve(IN.gift, FINAL.gift); let d = '';
+    for (let i = 0; i <= 60; i++) { const t = i / 60, [x, y] = scr([q('x', t), q('y', t)]); d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); }
+    const poly = pts => pts.map(scr).map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+    const out = corners(P.clearX, P.clearY, P.clearScale, FINAL.gift.r + P.clearTilt), tea = corners(FINAL.front.x, FINAL.front.y, 1, 0);
+    const [cx, cy] = scr([P.clearX, P.clearY]);
+    guide.innerHTML = `<polygon points="${poly(tea)}" fill="none" stroke="rgba(255,255,255,.35)" stroke-dasharray="4 4"/>
+      <polygon points="${poly(out)}" fill="rgba(217,85,58,.12)" stroke="#d9553a" stroke-dasharray="5 4"/>
+      <path d="${d}" fill="none" stroke="#d9553a" stroke-width="1.5" stroke-dasharray="2 5" stroke-linecap="round"/>
+      <circle cx="${cx}" cy="${cy}" r="5" fill="#d9553a"/>`;
+  }
+  function syncUI(){
+    for (const [k, , , , , fmt] of allSliders) { box.querySelector(`[data-k="${k}"]`).value = P[k]; box.querySelector(`[data-o="${k}"]`).textContent = fmt(P[k]); }
+  }
+  let rt;
+  const swingFrom = () => Math.max(0, marks.LANDED + Math.min(0, P.wigStart) - 500);
+  const rerun = (from = () => Math.max(0, marks.GIFT_AT - 600)) => { clearTimeout(rt); rt = setTimeout(() => { play(); if (paused) setPaused(true); seek(from()); check(); drawGuide(); }, 120); };
+
+  box.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input', () => {
+    P[el.dataset.k] = +el.value; save(); syncUI(); check(); drawGuide();
+    rerun(el.dataset.k.startsWith('wig') ? swingFrom : undefined);   // swing settings replay just the landing
+  }));
+  $('tWig').onclick = () => { setPaused(false); seek(swingFrom()); };
+  $('tRate').addEventListener('input', e => { RATE = +e.target.value; $('oRate').textContent = Math.round(RATE * 100) + '%'; anims.forEach(a => a.playbackRate = RATE); });
+  $('tScrub').addEventListener('pointerdown', () => { dragging = true; setPaused(true); });
+  $('tScrub').addEventListener('pointerup', () => { dragging = false; });
+  $('tScrub').addEventListener('input', e => seek(+e.target.value / 1000 * marks.END));
+  $('tPlay').onclick = () => setPaused(!paused);
+  $('tReplay').onclick = () => { play(); setPaused(false); };
+  $('tJump').onclick = () => { setPaused(false); seek(Math.max(0, marks.GIFT_AT - 600)); };
+  $('tGuide').onchange = drawGuide;
+  $('tMin').parentElement.onclick = () => { box.classList.toggle('min'); $('tMin').textContent = box.classList.contains('min') ? '+' : '–'; };
+  $('tReset').onclick = () => { Object.assign(P, DEFAULTS); save(); syncUI(); check(); drawGuide(); rerun(); };
+  $('tCopy').onclick = async () => {
+    const txt = JSON.stringify(Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, P[k]])));
+    try { await navigator.clipboard.writeText(txt); $('tCopy').textContent = 'Copied ✓'; } catch (e) { prompt('Copy these settings:', txt); }
+    setTimeout(() => { $('tCopy').textContent = 'Copy settings'; }, 1500);
+  };
+  addEventListener('resize', () => setTimeout(() => { check(); drawGuide(); }, 200));
+
+  tuneTick = ct => {
+    if (!marks.END) return;
+    if (!dragging) $('tScrub').value = Math.min(1000, ct / marks.END * 1000);
+    $('tNow').textContent = (Math.min(ct, marks.END) / 1000).toFixed(2) + 's'; $('tEnd').textContent = (marks.END / 1000).toFixed(2) + 's';
+  };
+  syncUI();
+  ready.then(() => setTimeout(() => { check(); drawGuide(); }, 50));
+})();
+
+document.getElementById('replay').onclick = play;
+// ---- ?rec: deterministic frames. The recorder calls __seek(t) for each frame (t in ms from the start of play) ----
+function startRec(){
+  document.body.classList.add('rec');
+  if (BARE) { document.documentElement.classList.add('bare'); document.body.classList.add('bare'); }
+  const tap = document.createElement('div'); tap.className = 'tap'; document.body.appendChild(tap);
+  const cta = document.getElementById('cta'), go = document.getElementById('go');
+  const clamp = v => Math.min(1, Math.max(0, v)), easeOut = v => 1 - Math.pow(1 - v, 3);
+  return ready.then(() => {
+    play(); anims.forEach(a => a.pause());
+    window.__marks = {...marks};
+    // tapAt: when the finger touches "Add to cart" (ms); the press lasts 220 ms
+    window.__seek = (t, tapAt = Infinity) => {
+      t = Math.max(0, t);
+      anims.forEach(a => { a.currentTime = t; });
+      runEvents(t);
+      const f = easeOut(clamp((t - marks.FINISH) / 600));          // same fade-up as the live page
+      cta.style.opacity = f; cta.style.transform = `translateY(${10 * (1 - f)}px)`;
+      const d = t - tapAt, b = go.getBoundingClientRect();
+      tap.style.left = (b.left + b.width * .56) + 'px'; tap.style.top = (b.top + b.height * .55) + 'px';
+      let op = 0, sc = .6, press = 0;
+      if (d >= 0 && d < 120) { const k = easeOut(d / 120); op = k; sc = .6 + .4 * k; press = k; }
+      else if (d >= 120 && d < 220) { op = 1; sc = 1; press = 1; }
+      else if (d >= 220 && d < 520) { const k = (d - 220) / 300; op = 1 - easeOut(k); sc = 1 + .25 * easeOut(k); press = 1 - easeOut(k); }
+      tap.style.opacity = op; tap.style.transform = `scale(${sc})`;
+      go.style.background = `rgba(243,241,236,${(.14 * press).toFixed(3)})`;
+      return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    };
+    window.__recReady = true;
+  });
+}
+function start(){
+  if (REC) return startRec();
+  if (STILL) { document.body.classList.add('still'); return ready.then(() => { state = 'done'; placeFinal(); front.style.opacity = gift.style.opacity = 1; }); }
+  if (document.visibilityState === 'visible') ready.then(play); else document.addEventListener('visibilitychange', start, {once: true});
+}
+start();
+</script>
+</body>
+</html>
