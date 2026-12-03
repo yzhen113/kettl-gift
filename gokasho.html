@@ -141,7 +141,7 @@ html.bare body::after,body.bare .cta,body.bare .replay{display:none!important}
 
 <div class="cta" id="cta">
   <div class="row">
-    <button id="save" type="button" aria-label="Save or share the cards">
+    <button id="save" type="button" aria-label="Save or share the tea card">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 9.5H6.8A1.8 1.8 0 0 0 5 11.3v7.4a1.8 1.8 0 0 0 1.8 1.8h10.4a1.8 1.8 0 0 0 1.8-1.8v-7.4a1.8 1.8 0 0 0-1.8-1.8h-1.7"/><path d="M12 3.5v11.2M8.6 11.4 12 14.8l3.4-3.4"/></svg>
     </button>
     <a id="go" href="https://kettl.co/cart/add?id=48138085007610&amp;quantity=1">Add to cart <span aria-hidden="true">→</span></a>
@@ -397,13 +397,13 @@ function placeFinal(){
   front.style.zIndex = 10; gift.style.zIndex = 11;
 }
 
-// ---- save / share: opens the device's own share sheet (Save Image, AirDrop, Messages…) with the card image ----
+// ---- save / share: opens the device's own share sheet (Save Image, AirDrop, Messages…) with the upright Gokasho tea card (assets/gokasho-front-save.png, 2000 x 2800) ----
 let redirect = null;
-const SHARE_IMG = 'assets/gokasho-share.jpg';
+const SHARE_IMG = 'assets/gokasho-front-save.png', SHARE_NAME = 'kettl-gokasho-matcha-card.png';
 const stopRedirect = () => { clearTimeout(redirect); redirect = null; document.getElementById('note').textContent = ''; };
 // fetched ahead of time: Safari only opens the share sheet if share() runs straight from the tap
 let shareFile = null;
-fetch(SHARE_IMG).then(r => r.blob()).then(b => { shareFile = new File([b], 'kettl-gokasho-matcha.jpg', {type: 'image/jpeg'}); }).catch(() => {});
+fetch(SHARE_IMG).then(r => r.blob()).then(b => { shareFile = new File([b], SHARE_NAME, {type: 'image/png'}); }).catch(() => {});
 document.getElementById('save').addEventListener('click', async () => {
   stopRedirect();                              // don't leave the page while the sheet is open
   try {
@@ -415,7 +415,7 @@ document.getElementById('save').addEventListener('click', async () => {
     if (e && e.name === 'AbortError') return;  // sheet dismissed
   }
   const a = document.createElement('a');       // no share sheet (most desktops): plain download
-  a.href = SHARE_IMG; a.download = 'kettl-gokasho-matcha.jpg';
+  a.href = SHARE_IMG; a.download = SHARE_NAME;
   document.body.appendChild(a); a.click(); a.remove();
 });
 
